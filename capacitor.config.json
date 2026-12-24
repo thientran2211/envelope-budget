@@ -1,0 +1,8 @@
+{
+  "appId": "com.envelopebudget.app",
+  "appName": "Phong Bì Ngân Sách",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#f3f5f3"
+  }
+}

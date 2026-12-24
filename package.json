@@ -1,0 +1,17 @@
+{
+  "name": "envelope-budget",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Zero-based monthly envelope budget app with English/Vietnamese & USD/VND support",
+  "scripts": {
+    "sync:www": "powershell -ExecutionPolicy Bypass -File ./scripts/sync-www.ps1",
+    "cap:sync": "npm run sync:www && npx cap sync android",
+    "android:apk": "npm run cap:sync && pushd android && gradlew.bat assembleDebug && popd",
+    "android:release": "npm run cap:sync && pushd android && gradlew.bat assembleRelease && popd"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/cli": "^9.2.1",
+    "@capacitor/core": "^9.2.1"
+  }
+}

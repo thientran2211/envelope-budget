@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Envelope Budget — Unit Tests</title>
+  <style>
+    body {
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      max-width: 820px;
+      margin: 2rem auto;
+      padding: 0 1rem;
+      background: #f7f6f2;
+      color: #18221f;
+    }
+    h1 { font-size: 1.5rem; margin-bottom: 0.5rem; }
+    .summary {
+      padding: 0.85rem 1rem;
+      border-radius: 10px;
+      font-weight: 600;
+      margin-bottom: 1rem;
+    }
+    .summary.pass { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+    .summary.fail { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+    ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.5rem; }
+    li {
+      background: #fff;
+      border: 1px solid #e6e4dd;
+      border-radius: 8px;
+      padding: 0.65rem 0.9rem;
+      display: flex;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+    li.fail { border-color: #ef4444; background: #fef2f2; }
+    .badge { font-size: 0.8rem; font-weight: 700; }
+    .pass .badge { color: #15803d; }
+    .fail .badge { color: #b91c1c; }
+    pre { margin: 0.4rem 0 0; font-size: 0.8rem; color: #991b1b; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>Envelope Budget Core Unit Tests</h1>
+  <div id="summary" class="summary">Running tests...</div>
+  <ul id="results"></ul>
+
+  <script src="./budget-core.js"></script>
+  <script src="./i18n.js"></script>
+  <script>
+    (function () {
+      const C = window.BudgetCore;
+      const I18n = window.BudgetI18n;
+      const results = [];
+
+      function assertEqual(actual, expected, msg) {
+        if (actual !== expected) {
+          throw new Error(`${msg || 'Assertion failed'}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+        }
+      }
+
+      function assertTrue(val, msg) {
+        if (!val) throw new Error(msg || 'Expected truthy value');
+      }
+
+      function test(name, fn) {
+        try {
+          fn();
+          results.push({ name, passed: true });
+        } catch (err) {
+          results.push({ name, passed: false, error: err.message });
+        }
+      }
+
+      test('parseCurrencyToCents handles integers, decimals, symbols, and rejects invalid inputs', () => {
+        assertEqual(C.parseCurrencyToCents('1250'), 125000);
+        assertEqual(C.parseCurrencyToCents('$1,250.75'), 125075);
+        assertEqual(C.parseCurrencyToCents('0.10'), 10);
+        assertEqual(C.parseCurrencyToCents('.5'), 50);
+        assertEqual(C.parseCurrencyToCents('0', { allowZero: true }), 0);
+        assertEqual(C.parseCurrencyToCents('0', { allowZero: false }), null);
+        assertEqual(C.parseCurrencyToCents('-25.00'), null);
+        assertEqual(C.parseCurrencyToCents('abc'), null);
+        assertEqual(C.parseCurrencyToCents('12.345'), null);
+      });
+
+      test('formatCents formats positive, zero, and negative amounts accurately', () => {
+        assertEqual(C.formatCents(0), '$0.00');
+        assertEqual(C.formatCents(165000), '$1,650.00');
+        assertEqual(C.formatCents(-4350), '-$43.50');
+        assertEqual(C.formatCents(500, { showPlus: true }), '+$5.00');
+      });
+
+      test('initial state seeds Rent, Food, Utilities, Entertainment envelopes', () => {
+        const state = C.createInitialState('2026-12');
+        const month = C.getMonthData(state, '2026-12');
+        const names = month.envelopes.map((e) => e.name);
+        assertEqual(names.join(','), 'Rent,Food,Utilities,Entertainment');
+      });
+
+      test('floating-point precision: 0.10 + 0.20 equals exact 30 cents', () => {
+        let state = C.createInitialState('2026-12');
+        const month = C.getMonthData(state, '2026-12');
+        const foodId = month.envelopes[1].id;
+        state = C.updateEnvelope(state, '2026-12', foodId, { allocatedCents: 100 });
+        state = C.addExpense(state, '2026-12', {
+          description: 'Item A',
+          amountCents: C.parseCurrencyToCents('0.10'),
+          envelopeId: foodId
+        });
+        state = C.addExpense(state, '2026-12', {
+          description: 'Item B',
+          amountCents: C.parseCurrencyToCents('0.20'),
+          envelopeId: foodId
+        });
+        const summary = C.calculateMonthSummary(C.getMonthData(state, '2026-12'));
+        const food = summary.envelopes.find((e) => e.id === foodId);
+        assertEqual(food.spentCents, 30);
+        assertEqual(food.remainingCents, 70);
+      });
+
+      test('calculates remaining and over-budget per envelope and overall', () => {
+        let state = C.createInitialState('2026-12');
+        state = C.addIncome(state, '2026-12', { source: 'Salary', amountCents: 300000 });
+        const month = C.getMonthData(state, '2026-12');
+        const [rent, food, util, ent] = month.envelopes;
+
+        state = C.updateEnvelope(state, '2026-12', rent.id, { allocatedCents: 150000 });
+        state = C.updateEnvelope(state, '2026-12', food.id, { allocatedCents: 50000 });
+        state = C.updateEnvelope(state, '2026-12', util.id, { allocatedCents: 20000 });
+        state = C.updateEnvelope(state, '2026-12', ent.id, { allocatedCents: 15000 });
+
+        state = C.addExpense(state, '2026-12', { description: 'Rent', amountCents: 150000, envelopeId: rent.id });
+        state = C.addExpense(state, '2026-12', { description: 'Groceries', amountCents: 32000, envelopeId: food.id });
+        state = C.addExpense(state, '2026-12', { description: 'Concert', amountCents: 22500, envelopeId: ent.id });
+
+        const summary = C.calculateMonthSummary(C.getMonthData(state, '2026-12'));
+        assertEqual(summary.totalIncomeCents, 300000);
+        assertEqual(summary.totalAllocatedCents, 235000);
+        assertEqual(summary.unallocatedIncomeCents, 65000);
+        assertEqual(summary.totalSpentCents, 204500);
+        assertEqual(summary.incomeRemainingCents, 95500);
+        assertEqual(summary.envelopeRemainingCents, 30500);
+        assertEqual(summary.overBudgetCount, 1);
+
+        const rentSummary = summary.envelopes.find((e) => e.id === rent.id);
+        const foodSummary = summary.envelopes.find((e) => e.id === food.id);
+        const entSummary = summary.envelopes.find((e) => e.id === ent.id);
+
+        assertEqual(rentSummary.remainingCents, 0);
+        assertEqual(rentSummary.status, 'depleted');
+        assertEqual(foodSummary.remainingCents, 18000);
+        assertEqual(foodSummary.status, 'healthy');
+        assertTrue(entSummary.isOverBudget);
+        assertEqual(entSummary.overBudgetCents, 7500);
+        assertEqual(entSummary.status, 'over');
+      });
+
+      test('detects over-allocated income and over-income spending', () => {
+        let state = C.createInitialState('2026-12');
+        state = C.addIncome(state, '2026-12', { source: 'Paycheck', amountCents: 100000 });
+        const rent = C.getMonthData(state, '2026-12').envelopes[0];
+        state = C.updateEnvelope(state, '2026-12', rent.id, { allocatedCents: 120000 });
+        state = C.addExpense(state, '2026-12', { description: 'Rent + Fee', amountCents: 125000, envelopeId: rent.id });
+
+        const summary = C.calculateMonthSummary(C.getMonthData(state, '2026-12'));
+        assertTrue(summary.isOverAllocated);
+        assertEqual(summary.overAllocatedCents, 20000);
+        assertTrue(summary.isOverIncome);
+        assertEqual(summary.overIncomeCents, 25000);
+        assertTrue(summary.isOverTotalBudget);
+        assertEqual(summary.overTotalBudgetCents, 5000);
+      });
+
+      test('copyEnvelopesFromMonth clones categories & allocations cleanly', () => {
+        let state = C.createInitialState('2026-11');
+        const novRent = C.getMonthData(state, '2026-11').envelopes[0];
+        state = C.updateEnvelope(state, '2026-11', novRent.id, { allocatedCents: 180000 });
+        state = C.addEnvelope(state, '2026-11', { name: 'Savings', allocatedCents: 40000, icon: '💰' });
+
+        state = C.ensureMonth(state, '2026-12');
+        state = C.copyEnvelopesFromMonth(state, '2026-11', '2026-12');
+
+        const dec = C.getMonthData(state, '2026-12');
+        const decRent = dec.envelopes.find((e) => e.name === 'Rent');
+        const decSavings = dec.envelopes.find((e) => e.name === 'Savings');
+        assertEqual(decRent.allocatedCents, 180000);
+        assertTrue(Boolean(decSavings));
+        assertEqual(decSavings.allocatedCents, 40000);
+      });
+
+      test('validateImportedState sanitizes valid backup and rejects invalid payload', () => {
+        assertEqual(C.validateImportedState(null), null);
+        assertEqual(C.validateImportedState({ months: {} }), null);
+
+        const sample = {
+          version: 1,
+          activeMonth: '2026-12',
+          months: {
+            '2026-12': C.createSampleMonthState('2026-12')
+          }
+        };
+        const validated = C.validateImportedState(sample);
+        assertTrue(Boolean(validated));
+        assertEqual(validated.activeMonth, '2026-12');
+        assertEqual(validated.months['2026-12'].envelopes.length, 5);
+      });
+
+      test('i18n: English and Vietnamese dictionaries have identical key sets', () => {
+        const enKeys = Object.keys(I18n.TRANSLATIONS.en).sort();
+        const viKeys = Object.keys(I18n.TRANSLATIONS.vi).sort();
+        assertEqual(enKeys.join(','), viKeys.join(','), 'Mismatched i18n keys');
+      });
+
+      test('i18n: translates placeholders, category names, and month labels accurately', () => {
+        assertEqual(I18n.t('en', 'remainingAmt', { amt: '$50.00' }), '$50.00 remaining');
+        assertEqual(I18n.t('vi', 'remainingAmt', { amt: '$50.00' }), 'Còn $50.00');
+        assertEqual(I18n.getCategoryDisplayName('Rent', 'vi'), 'Tiền nhà');
+        assertEqual(I18n.getCategoryDisplayName('Food', 'vi'), 'Ăn uống');
+        assertEqual(I18n.getCategoryDisplayName('Custom Hobby', 'vi'), 'Custom Hobby');
+        assertEqual(I18n.formatMonthLabel('2026-12', 'en'), 'December 2026');
+        assertEqual(I18n.formatMonthLabel('2026-12', 'vi'), 'Tháng 12, 2026');
+      });
+
+      test('fx: converts USD cents to VND and formats in Dong accurately', () => {
+        const rate = 26140;
+        assertEqual(C.usdCentsToVnd(100, rate), 26140);
+        assertEqual(C.usdCentsToVnd(165000, rate), 43131000);
+        assertEqual(C.vndToUsdCents(26140, rate), 100);
+        assertEqual(C.vndToUsdCents(522800, rate), 2000);
+        assertEqual(C.formatCurrency(10000, 'en', rate), '$100.00');
+        assertEqual(C.formatCurrency(10000, 'vi', rate), '2.614.000 ₫');
+        assertEqual(C.formatCurrency(-5000, 'vi', rate), '-1.307.000 ₫');
+      });
+
+      test('fx: parses VND user input (plain, dot-grouped, comma-grouped) into USD cents', () => {
+        const rate = 26140;
+        assertEqual(C.parseVndInput('500000'), 500000);
+        assertEqual(C.parseVndInput('500.000 ₫'), 500000);
+        assertEqual(C.parseVndInput('1,307,000 VND'), 1307000);
+        assertEqual(C.parseVndInput('0', { allowZero: true }), 0);
+        assertEqual(C.parseVndInput('0', { allowZero: false }), null);
+        assertEqual(C.parseVndInput('-50000'), null);
+        assertEqual(C.parseCurrencyInputToUsdCents('261.400', 'vi', rate), 1000);
+        assertEqual(C.parseCurrencyInputToUsdCents('10.00', 'en', rate), 1000);
+      });
+
+      const passed = results.filter((r) => r.passed).length;
+      const failed = results.length - passed;
+      const summaryEl = document.getElementById('summary');
+      summaryEl.textContent = `${passed} / ${results.length} tests passed` + (failed ? ` (${failed} failed)` : '');
+      summaryEl.className = 'summary ' + (failed === 0 ? 'pass' : 'fail');
+
+      const ul = document.getElementById('results');
+      for (const r of results) {
+        const li = document.createElement('li');
+        li.className = r.passed ? 'pass' : 'fail';
+        li.innerHTML = `
+          <div>
+            <div>${r.name}</div>
+            ${r.error ? `<pre>${r.error}</pre>` : ''}
+          </div>
+          <span class="badge">${r.passed ? 'PASS' : 'FAIL'}</span>
+        `;
+        ul.appendChild(li);
+      }
+
+      window.__TEST_SUMMARY__ = { total: results.length, passed, failed };
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+{
+  "name": "Phong Bì Ngân Sách",
+  "short_name": "Phong Bì",
+  "description": "Zero-based monthly envelope budget planner with English/Vietnamese & USD/VND support.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3f5f3",
+  "theme_color": "#14533c",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
