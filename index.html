@@ -186,6 +186,9 @@
             <button type="button" id="tabIncomeBtn" class="tab-btn" role="tab" aria-selected="false" aria-controls="incomeFormPanel" data-i18n="tabAddIncome">
               + Add Income
             </button>
+            <button type="button" id="tabSalaryBtn" class="tab-btn" role="tab" aria-selected="false" aria-controls="salaryCalcPanel" data-i18n="tabSalary">
+              Gross ↔ Net
+            </button>
           </div>
 
           <div id="expenseFormPanel" role="tabpanel" aria-labelledby="tabExpenseBtn">
@@ -243,6 +246,59 @@
               <button type="submit" class="btn btn-primary btn-full" data-i18n="submitIncomeBtn">Add Income</button>
             </form>
           </div>
+
+          <div id="salaryCalcPanel" class="hidden" role="tabpanel" aria-labelledby="tabSalaryBtn">
+            <div class="stack-form">
+              <div class="salary-mode-switch" role="group">
+                <button type="button" id="salaryGrossToNetBtn" class="tab-btn active" data-salary-mode="gross_to_net" data-i18n="salaryModeGrossToNet">Gross → Net</button>
+                <button type="button" id="salaryNetToGrossBtn" class="tab-btn" data-salary-mode="net_to_gross" data-i18n="salaryModeNetToGross">Net → Gross</button>
+              </div>
+
+              <div class="form-row">
+                <label id="salaryAmountLabel" for="salaryAmountInput" data-i18n="salaryInputGrossLabel">Gross Salary (VND)</label>
+                <input type="text" id="salaryAmountInput" inputmode="numeric" value="25.000.000" placeholder="25.000.000">
+              </div>
+
+              <div class="form-two">
+                <div class="form-row">
+                  <label for="salaryDependentsInput" data-i18n="salaryDependentsLabel">Dependents</label>
+                  <input type="number" id="salaryDependentsInput" min="0" max="20" step="1" value="0">
+                </div>
+                <div class="form-row">
+                  <label for="salaryRegionSelect" data-i18n="salaryRegionLabel">Region (BHTN cap)</label>
+                  <select id="salaryRegionSelect">
+                    <option value="1" data-i18n="salaryRegion1">Region I (5.31M)</option>
+                    <option value="2" data-i18n="salaryRegion2">Region II (4.73M)</option>
+                    <option value="3" data-i18n="salaryRegion3">Region III (4.14M)</option>
+                    <option value="4" data-i18n="salaryRegion4">Region IV (3.70M)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="form-row">
+                <label for="salaryInsModeSelect" data-i18n="salaryInsModeLabel">Insurance Base</label>
+                <select id="salaryInsModeSelect">
+                  <option value="full" data-i18n="salaryInsFull">Full Gross Salary</option>
+                  <option value="custom" data-i18n="salaryInsCustom">Custom Base</option>
+                </select>
+              </div>
+
+              <div id="salaryInsCustomRow" class="form-row hidden">
+                <label for="salaryInsBaseInput" data-i18n="salaryInsBaseLabel">Insurance Salary Base (VND)</label>
+                <input type="text" id="salaryInsBaseInput" inputmode="numeric" value="5.310.000" placeholder="5.310.000">
+              </div>
+
+              <div id="salaryFormError" class="form-error" role="alert"></div>
+
+              <div id="salaryResultCard" class="salary-result-card"></div>
+
+              <div id="salaryThresholdHint" class="salary-threshold-box"></div>
+
+              <p class="salary-policy-note" data-i18n="salaryPolicyNote"></p>
+
+              <button type="button" id="salaryAddNetBtn" class="btn btn-primary btn-full" data-i18n="salaryAddNetBtn">+ Use Net as Monthly Income</button>
+            </div>
+          </div>
         </section>
 
         <section class="panel" aria-labelledby="incomeListHeading">
@@ -291,6 +347,9 @@
           <label for="dialogEnvelopeIcon" data-i18n="labelIcon">Icon</label>
           <input type="text" id="dialogEnvelopeIcon" value="📁" maxlength="4">
         </div>
+      </div>
+      <div class="form-row">
+        <div id="iconPickerGroup" class="icon-picker" role="radiogroup" aria-label="Envelope icon"></div>
       </div>
       <div class="form-row">
         <label data-i18n="labelColorTag">Color Tag</label>
@@ -345,31 +404,71 @@
   </dialog>
 
   <!-- Currency Conversion Modal -->
-  <dialog id="fxDialog" class="modal">
+  <dialog id="fxDialog" class="modal fx-modal">
     <form id="fxDialogForm" method="dialog" class="modal-card" novalidate>
       <div class="modal-header">
-        <h3 data-i18n="fxDialogTitle">Currency Conversion</h3>
+        <h3 data-i18n="fxDialogTitle">Currency Converter</h3>
         <button type="button" class="icon-btn" data-close-dialog="fxDialog" aria-label="Close">✕</button>
       </div>
-      <p class="panel-desc" data-i18n="fxDialogDesc">Convert USD amounts to VND when Vietnamese mode is active.</p>
-      <div class="fx-summary-card">
-        <div>
-          <div class="fx-summary-kicker" data-i18n="fxCurrentRateLabel">Current Exchange Rate</div>
-          <div id="fxRateLabel" class="fx-summary-val tabular">1 USD = 26.140 ₫</div>
+      <p class="panel-desc" data-i18n="fxDialogDesc">Convert between VND and major currencies (USD, EUR, JPY, KRW, CNY, AUD, GBP, CAD).</p>
+
+      <div class="fx-converter-box">
+        <div class="fx-field-row">
+          <label for="fxFromAmount" class="fx-field-label" data-i18n="fxFromLabel">From</label>
+          <div class="fx-input-group">
+            <div class="fx-select-wrap">
+              <span id="fxFromFlag" class="fx-select-flag" aria-hidden="true"></span>
+              <select id="fxFromCurrency" class="fx-currency-select" aria-label="From currency"></select>
+            </div>
+            <input type="text" id="fxFromAmount" class="fx-amount-input tabular" inputmode="decimal" value="1" autocomplete="off">
+          </div>
         </div>
-        <span id="fxSourceBadge" class="fx-badge">Rate</span>
+
+        <div class="fx-swap-row">
+          <button type="button" id="fxSwapBtn" class="fx-swap-btn" aria-label="Swap currencies" title="Swap currencies">⇅</button>
+          <div class="fx-pair-meta">
+            <span id="fxPairRateText" class="fx-pair-rate tabular">1 USD = 26.140 VND</span>
+            <span id="fxSourceBadge" class="fx-badge">Rate</span>
+          </div>
+        </div>
+
+        <div class="fx-field-row">
+          <label for="fxToAmount" class="fx-field-label" data-i18n="fxToLabel">To</label>
+          <div class="fx-input-group">
+            <div class="fx-select-wrap">
+              <span id="fxToFlag" class="fx-select-flag" aria-hidden="true"></span>
+              <select id="fxToCurrency" class="fx-currency-select" aria-label="To currency"></select>
+            </div>
+            <input type="text" id="fxToAmount" class="fx-amount-input tabular" inputmode="decimal" autocomplete="off">
+          </div>
+        </div>
       </div>
-      <div class="form-row">
-        <label for="fxCustomRateInput" data-i18n="fxCustomRateLabel">Custom Rate (1 USD = ? VND)</label>
-        <input type="text" id="fxCustomRateInput" inputmode="numeric" placeholder="26140" required>
+
+      <div class="fx-quick-section">
+        <div class="fx-quick-header">
+          <span class="fx-quick-title" data-i18n="fxQuickRatesHeading">Quick rates to VND (tap to select)</span>
+        </div>
+        <div id="fxQuickList" class="fx-quick-list"></div>
       </div>
-      <div id="fxDialogError" class="form-error" role="alert"></div>
+
+      <details class="fx-app-rate-details">
+        <summary id="fxRateLabel" class="fx-app-rate-summary tabular">App EN/VN rate: 1 USD = 26.140 ₫</summary>
+        <div class="fx-app-rate-body">
+          <label for="fxCustomRateInput" data-i18n="fxCustomRateLabel">Custom App USD/VND Rate (1 USD = ? VND)</label>
+          <div class="fx-custom-row">
+            <input type="text" id="fxCustomRateInput" inputmode="numeric" placeholder="26140">
+            <button type="submit" class="btn btn-secondary btn-sm" data-i18n="fxApplyBtn">Apply Rate</button>
+          </div>
+          <div id="fxDialogError" class="form-error" role="alert"></div>
+        </div>
+      </details>
+
       <div class="modal-actions fx-modal-actions">
         <button type="button" id="fxRefreshBtn" class="btn btn-secondary">
           <span class="fx-refresh-glyph" aria-hidden="true">↻</span>
           <span data-i18n="fxRefreshBtnLabel">Refresh Live</span>
         </button>
-        <button type="submit" class="btn btn-primary" data-i18n="fxApplyBtn">Apply Rate</button>
+        <button type="button" class="btn btn-primary" data-close-dialog="fxDialog" data-i18n="fxCloseBtn">Close</button>
       </div>
     </form>
   </dialog>

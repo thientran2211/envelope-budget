@@ -233,6 +233,8 @@
         assertEqual(C.formatCurrency(10000, 'en', rate), '$100.00');
         assertEqual(C.formatCurrency(10000, 'vi', rate), '2.614.000 ₫');
         assertEqual(C.formatCurrency(-5000, 'vi', rate), '-1.307.000 ₫');
+        assertEqual(C.formatCurrencyForInput(165000, 'vi', rate), '43.131.000');
+        assertEqual(C.formatCurrencyForInput(165000, 'en', rate), '1650.00');
       });
 
       test('fx: parses VND user input (plain, dot-grouped, comma-grouped) into USD cents', () => {
@@ -245,6 +247,100 @@
         assertEqual(C.parseVndInput('-50000'), null);
         assertEqual(C.parseCurrencyInputToUsdCents('261.400', 'vi', rate), 1000);
         assertEqual(C.parseCurrencyInputToUsdCents('10.00', 'en', rate), 1000);
+      });
+
+      test('fx: preserves exact VND entries (10,000,000 VND stays 10.000.000 đ)', () => {
+        const rate = 25971;
+        let state = C.createInitialState('2026-12');
+        const rent = C.getMonthData(state, '2026-12').envelopes[0];
+        state = C.addIncome(state, '2026-12', {
+          source: 'Lương',
+          amountCents: C.vndToUsdCents(10000000, rate),
+          vndAmount: 10000000
+        });
+        state = C.updateEnvelope(state, '2026-12', rent.id, {
+          allocatedCents: C.vndToUsdCents(4000000, rate),
+          allocatedVnd: 4000000
+        });
+        state = C.addExpense(state, '2026-12', {
+          description: 'Tiền nhà',
+          amountCents: C.vndToUsdCents(2500000, rate),
+          vndAmount: 2500000,
+          envelopeId: rent.id
+        });
+        const summary = C.calculateMonthSummary(C.getMonthData(state, '2026-12'), { rate });
+        assertEqual(summary.totalIncomeVnd, 10000000);
+        assertEqual(summary.totalAllocatedVnd, 4000000);
+        assertEqual(summary.unallocatedIncomeVnd, 6000000);
+        assertEqual(summary.totalSpentVnd, 2500000);
+        assertEqual(summary.incomeRemainingVnd, 7500000);
+        assertEqual(summary.envelopes[0].remainingVnd, 1500000);
+      });
+
+      test('salary 2026: computes Gross -> Net, Net -> Gross, and 5-bracket PIT accurately', () => {
+        const noTax = C.calculateVietnamGrossNet({
+          mode: 'gross_to_net',
+          amountVnd: 17000000,
+          dependents: 0,
+          region: 1
+        });
+        assertEqual(noTax.pitVnd, 0);
+
+        const sample = C.calculateVietnamGrossNet({
+          mode: 'gross_to_net',
+          amountVnd: 25000000,
+          dependents: 0,
+          region: 1
+        });
+        assertEqual(sample.bhxhVnd, 2000000);
+        assertEqual(sample.bhytVnd, 375000);
+        assertEqual(sample.bhtnVnd, 250000);
+        assertEqual(sample.totalInsuranceVnd, 2625000);
+        assertEqual(sample.taxableIncomeVnd, 6875000);
+        assertEqual(sample.pitVnd, 343750);
+        assertEqual(sample.netVnd, 22031250);
+
+        const reverse = C.calculateVietnamGrossNet({
+          mode: 'net_to_gross',
+          amountVnd: 22031250,
+          dependents: 0,
+          region: 1
+        });
+        assertEqual(reverse.grossVnd, 25000000);
+        assertEqual(reverse.pitVnd, 343750);
+      });
+
+      test('fx converter: converts major currencies (USD, EUR, JPY, KRW, CNY, AUD, GBP, CAD) <-> VND accurately', () => {
+        const rates = {
+          USD: 1,
+          VND: 26000,
+          EUR: 0.92,
+          JPY: 155,
+          KRW: 1420,
+          CNY: 7.25,
+          AUD: 1.56,
+          GBP: 0.79,
+          CAD: 1.41
+        };
+        assertEqual(C.SUPPORTED_CURRENCIES.length, 9);
+        assertEqual(Math.round(C.convertCurrency(10, 'USD', 'VND', rates)), 260000);
+        assertEqual(Math.round(C.convertCurrency(260000, 'VND', 'USD', rates) * 100), 1000);
+        assertEqual(Math.round(C.convertCurrency(100, 'EUR', 'VND', rates)), Math.round((100 / 0.92) * 26000));
+        assertEqual(Math.round(C.convertCurrency(1000, 'JPY', 'VND', rates)), Math.round((1000 / 155) * 26000));
+        assertEqual(Math.round(C.convertCurrency(10000, 'KRW', 'VND', rates)), Math.round((10000 / 1420) * 26000));
+        assertEqual(Math.round(C.convertCurrency(100, 'CNY', 'VND', rates)), Math.round((100 / 7.25) * 26000));
+        assertEqual(Math.round(C.convertCurrency(50, 'GBP', 'VND', rates)), Math.round((50 / 0.79) * 26000));
+        assertEqual(Math.round(C.convertCurrency(100, 'AUD', 'CAD', rates) * 100), Math.round((100 / 1.56) * 1.41 * 100));
+        assertEqual(C.parseConverterAmount('1.000.000', 'VND'), 1000000);
+        assertEqual(C.parseConverterAmount('100.000', 'VND'), 100000);
+        assertEqual(C.parseConverterAmount('12.5', 'USD'), 12.5);
+        assertEqual(C.parseConverterAmount('1,250.75', 'EUR'), 1250.75);
+        assertEqual(C.parseConverterAmount('1.000', 'USD', 'vi'), 1000);
+        assertEqual(C.parseConverterAmount('1.250,5', 'USD', 'vi'), 1250.5);
+        assertEqual(C.formatLiveNumberInput('10000000abc', { allowDecimal: false, groupSep: '.' }), '10.000.000');
+        assertEqual(C.formatLiveNumberInput('25000000', { allowDecimal: false, groupSep: '.' }), '25.000.000');
+        assertEqual(C.formatLiveNumberInput('1250,50xyz', { allowDecimal: true, groupSep: '.', maxDecimals: 2 }), '1.250,50');
+        assertEqual(C.formatLiveNumberInput('1250.50xyz', { allowDecimal: true, groupSep: ',', maxDecimals: 2 }), '1,250.50');
       });
 
       const passed = results.filter((r) => r.passed).length;

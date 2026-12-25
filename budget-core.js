@@ -14,6 +14,53 @@
   const SCHEMA_VERSION = 1;
   const DEFAULT_USD_TO_VND_RATE = 26140;
 
+  const SUPPORTED_CURRENCIES = [
+    { code: 'VND', flag: '🇻🇳', symbol: '₫', decimals: 0 },
+    { code: 'USD', flag: '🇺🇸', symbol: '$', decimals: 2 },
+    { code: 'EUR', flag: '🇪🇺', symbol: '€', decimals: 2 },
+    { code: 'JPY', flag: '🇯🇵', symbol: '¥', decimals: 0 },
+    { code: 'KRW', flag: '🇰🇷', symbol: '₩', decimals: 0 },
+    { code: 'CNY', flag: '🇨🇳', symbol: '¥', decimals: 2 },
+    { code: 'AUD', flag: '🇦🇺', symbol: 'A$', decimals: 2 },
+    { code: 'GBP', flag: '🇬🇧', symbol: '£', decimals: 2 },
+    { code: 'CAD', flag: '🇨🇦', symbol: 'C$', decimals: 2 }
+  ];
+
+  const DEFAULT_USD_RATES = {
+    USD: 1,
+    VND: DEFAULT_USD_TO_VND_RATE,
+    EUR: 0.92,
+    JPY: 155,
+    KRW: 1420,
+    CNY: 7.25,
+    AUD: 1.56,
+    GBP: 0.79,
+    CAD: 1.41
+  };
+
+  // Vietnam Personal Income Tax & Insurance Policy (2026: Law 109/2025/QH15 & Decree 161/2026/ND-CP)
+  const PIT_2026 = {
+    personalDeductionVnd: 15500000,
+    dependentDeductionVnd: 6200000,
+    bhxhRate: 0.08,
+    bhytRate: 0.015,
+    bhtnRate: 0.01,
+    bhxhCapVnd: 50600000, // 20 x 2,530,000 VND (effective Jul 1, 2026)
+    regionalMinWagesVnd: {
+      1: 5310000,
+      2: 4730000,
+      3: 4140000,
+      4: 3700000
+    },
+    brackets: [
+      { upToVnd: 10000000, rate: 0.05 },
+      { upToVnd: 30000000, rate: 0.10 },
+      { upToVnd: 60000000, rate: 0.20 },
+      { upToVnd: 100000000, rate: 0.30 },
+      { upToVnd: Infinity, rate: 0.35 }
+    ]
+  };
+
   const USD_FORMATTER = new Intl.NumberFormat('en-US', {
     style: 'currency',
     currency: 'USD',
@@ -40,6 +87,12 @@
     '#EA580C',
     '#0284C7',
     '#65A30D'
+  ];
+
+  const ENVELOPE_ICONS = [
+    '🏠', '🛒', '🍽️', '☕', '⚡', '🌐', '📱', '🚆',
+    '⛽', '✈️', '🎬', '🎮', '🛍️', '👕', '🏥', '🏋️',
+    '📚', '🎁', '🐾', '👶', '💰', '📈', '💳', '📁'
   ];
 
   function createId(prefix) {
@@ -103,6 +156,155 @@
     return Number.isFinite(num) && num > 0 ? num : DEFAULT_USD_TO_VND_RATE;
   }
 
+  function getCurrencyMeta(code) {
+    const upper = String(code || '').toUpperCase();
+    return SUPPORTED_CURRENCIES.find((c) => c.code === upper) || SUPPORTED_CURRENCIES[0];
+  }
+
+  function normalizeUsdRates(rates, usdToVndOverride) {
+    const out = Object.assign({}, DEFAULT_USD_RATES);
+    if (rates && typeof rates === 'object') {
+      for (const cur of SUPPORTED_CURRENCIES) {
+        const val = Number(rates[cur.code] !== undefined ? rates[cur.code] : rates[cur.code.toLowerCase()]);
+        if (Number.isFinite(val) && val > 0) {
+          out[cur.code] = val;
+        }
+      }
+    }
+    out.USD = 1;
+    if (Number.isFinite(Number(usdToVndOverride)) && Number(usdToVndOverride) > 0) {
+      out.VND = Number(usdToVndOverride);
+    }
+    return out;
+  }
+
+  function convertCurrency(amount, fromCode, toCode, usdRates) {
+    const num = Number(amount);
+    if (!Number.isFinite(num) || num < 0) return null;
+    const from = getCurrencyMeta(fromCode).code;
+    const to = getCurrencyMeta(toCode).code;
+    if (from === to) return num;
+    const rates = normalizeUsdRates(usdRates);
+    const fromRate = rates[from];
+    const toRate = rates[to];
+    if (!fromRate || !toRate) return null;
+    return (num / fromRate) * toRate;
+  }
+
+  function parseConverterAmount(value, currencyCode, lang) {
+    if (typeof value === 'number') {
+      return Number.isFinite(value) && value >= 0 ? value : null;
+    }
+    if (typeof value !== 'string') return null;
+    const cleaned = value.trim().replace(/[₫$€¥₩£\s]/g, '').replace(/[a-zA-Z]/g, '');
+    if (!cleaned) return null;
+
+    let normalized = cleaned;
+    if (lang === 'vi') {
+      normalized = cleaned.replace(/\./g, '').replace(',', '.');
+    } else if (lang === 'en') {
+      normalized = cleaned.replace(/,/g, '');
+    } else {
+      const meta = getCurrencyMeta(currencyCode);
+      const isZeroDec = meta.decimals === 0;
+      const dotCount = (cleaned.match(/\./g) || []).length;
+      const commaCount = (cleaned.match(/,/g) || []).length;
+
+      if (dotCount > 0 && commaCount > 0) {
+        if (cleaned.lastIndexOf(',') > cleaned.lastIndexOf('.')) {
+          normalized = cleaned.replace(/\./g, '').replace(',', '.');
+        } else {
+          normalized = cleaned.replace(/,/g, '');
+        }
+      } else if (dotCount > 1) {
+        normalized = cleaned.replace(/\./g, '');
+      } else if (commaCount > 1) {
+        normalized = cleaned.replace(/,/g, '');
+      } else if (dotCount === 1) {
+        if (isZeroDec && /^\d{1,3}\.\d{3}$/.test(cleaned)) {
+          normalized = cleaned.replace('.', '');
+        }
+      } else if (commaCount === 1) {
+        if (/^\d{1,3},\d{3}$/.test(cleaned)) {
+          normalized = cleaned.replace(',', '');
+        } else {
+          normalized = cleaned.replace(',', '.');
+        }
+      }
+    }
+
+    if (!/^\d*(?:\.\d*)?$/.test(normalized) || normalized === '' || normalized === '.') {
+      return null;
+    }
+    const parsed = Number(normalized);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+  }
+
+  function formatLiveNumberInput(rawValue, options) {
+    const opts = options || {};
+    const allowDecimal = Boolean(opts.allowDecimal);
+    const groupSep = opts.groupSep === ',' ? ',' : '.';
+    const decimalSep = groupSep === '.' ? ',' : '.';
+    const maxDecimals = Number.isInteger(opts.maxDecimals) && opts.maxDecimals >= 0 ? opts.maxDecimals : 2;
+    const raw = String(rawValue == null ? '' : rawValue);
+
+    if (!allowDecimal) {
+      const digits = raw.replace(/\D/g, '');
+      if (!digits) return '';
+      const trimmed = digits.replace(/^0+(?=\d)/, '');
+      return trimmed.replace(/\B(?=(\d{3})+(?!\d))/g, groupSep);
+    }
+
+    const decIdx = raw.indexOf(decimalSep);
+    const hasDec = decIdx !== -1;
+    const intRaw = hasDec ? raw.slice(0, decIdx) : raw;
+    const decRaw = hasDec ? raw.slice(decIdx + 1) : '';
+
+    let intDigits = intRaw.replace(/\D/g, '');
+    const decDigits = decRaw.replace(/\D/g, '').slice(0, maxDecimals);
+
+    if (!intDigits && !hasDec) return '';
+    if (!intDigits && hasDec) intDigits = '0';
+
+    const trimmedInt = intDigits.replace(/^0+(?=\d)/, '');
+    const groupedInt = trimmedInt.replace(/\B(?=(\d{3})+(?!\d))/g, groupSep);
+    return hasDec ? `${groupedInt}${decimalSep}${decDigits}` : groupedInt;
+  }
+
+  function formatConverterValue(amount, currencyCode, options) {
+    const opts = options || {};
+    if (!Number.isFinite(amount)) return '';
+    const meta = getCurrencyMeta(currencyCode);
+    const abs = Math.abs(amount);
+    let maxFrac = meta.decimals;
+    if (abs > 0 && meta.decimals === 0 && abs < 1) {
+      maxFrac = 4;
+    } else if (abs > 0 && meta.decimals > 0 && abs < 0.01) {
+      maxFrac = 6;
+    } else if (opts.rateDisplay) {
+      maxFrac = meta.decimals === 0 ? (abs < 10 ? 2 : 0) : (abs < 1 ? 4 : 2);
+    }
+
+    if (opts.forInput) {
+      if (abs === 0) return '0';
+      if (maxFrac === 0) return String(Math.round(amount));
+      const fixed = amount.toFixed(maxFrac).replace(/\.?0+$/, '');
+      return fixed;
+    }
+
+    const locale = opts.lang === 'vi' ? 'vi-VN' : 'en-US';
+    const formatter = new Intl.NumberFormat(locale, {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: maxFrac
+    });
+    const formatted = formatter.format(amount);
+    if (opts.withCode) return `${formatted} ${meta.code}`;
+    if (opts.withSymbol) {
+      return meta.code === 'VND' ? `${formatted} ₫` : `${meta.symbol}${formatted}`;
+    }
+    return formatted;
+  }
+
   function usdCentsToVnd(usdCents, rate) {
     const safeCents = Number.isFinite(usdCents) ? Math.round(usdCents) : 0;
     const safeRate = normalizeExchangeRate(rate);
@@ -133,7 +335,7 @@
 
   function formatCurrencyForInput(usdCents, lang, rate) {
     if (lang === 'vi') {
-      return String(usdCentsToVnd(usdCents, rate));
+      return VND_FORMATTER.format(usdCentsToVnd(usdCents, rate));
     }
     return formatCentsForInput(usdCents);
   }
@@ -377,57 +579,225 @@
     return state.months[key] || createEmptyMonth(key, true);
   }
 
+  function resolveEntryVnd(entry, rate) {
+    if (entry && Number.isInteger(entry.vndAmount) && entry.vndAmount >= 0) {
+      return entry.vndAmount;
+    }
+    return usdCentsToVnd((entry && entry.amountCents) || 0, rate);
+  }
+
+  function resolveEnvelopeAllocatedVnd(env, rate) {
+    if (env && Number.isInteger(env.allocatedVnd) && env.allocatedVnd >= 0) {
+      return env.allocatedVnd;
+    }
+    return usdCentsToVnd((env && env.allocatedCents) || 0, rate);
+  }
+
   /**
-   * Compute full monthly summary and per-envelope metrics.
+   * Compute progressive PIT under the 2026 5-bracket schedule (Law 109/2025/QH15).
    */
-  function calculateMonthSummary(monthData) {
+  function calculateVietnamPit(taxableIncomeVnd) {
+    const safeTaxable = Math.max(0, Math.round(Number(taxableIncomeVnd) || 0));
+    let prevCap = 0;
+    let totalTaxVnd = 0;
+    const breakdown = [];
+
+    for (const bracket of PIT_2026.brackets) {
+      const cap = bracket.upToVnd;
+      const slice = cap === Infinity
+        ? Math.max(0, safeTaxable - prevCap)
+        : Math.max(0, Math.min(safeTaxable, cap) - prevCap);
+      const tax = Math.round(slice * bracket.rate);
+      if (slice > 0) {
+        breakdown.push({
+          fromVnd: prevCap,
+          toVnd: cap,
+          rate: bracket.rate,
+          taxableSliceVnd: slice,
+          taxVnd: tax
+        });
+      }
+      totalTaxVnd += tax;
+      prevCap = cap;
+      if (safeTaxable <= cap) break;
+    }
+
+    return { totalTaxVnd, breakdown };
+  }
+
+  function evaluateGrossSalary2026(grossVnd, opts) {
+    const safeGross = Math.max(0, Math.round(Number(grossVnd) || 0));
+    const dependents = Math.max(0, Math.floor(Number(opts.dependents) || 0));
+    const region = PIT_2026.regionalMinWagesVnd[opts.region] ? opts.region : 1;
+    const bhtnCapVnd = PIT_2026.regionalMinWagesVnd[region] * 20;
+
+    const rawInsBase =
+      opts.insuranceBaseMode === 'custom' && Number(opts.customInsuranceBaseVnd) > 0
+        ? Math.round(Number(opts.customInsuranceBaseVnd))
+        : safeGross;
+
+    const bhxhBase = Math.min(rawInsBase, PIT_2026.bhxhCapVnd);
+    const bhtnBase = Math.min(rawInsBase, bhtnCapVnd);
+
+    const bhxhVnd = Math.round(bhxhBase * PIT_2026.bhxhRate);
+    const bhytVnd = Math.round(bhxhBase * PIT_2026.bhytRate);
+    const bhtnVnd = Math.round(bhtnBase * PIT_2026.bhtnRate);
+    const totalInsuranceVnd = bhxhVnd + bhytVnd + bhtnVnd;
+
+    const incomeBeforeTaxVnd = Math.max(0, safeGross - totalInsuranceVnd);
+    const personalDeductionVnd = PIT_2026.personalDeductionVnd;
+    const dependentDeductionVnd = dependents * PIT_2026.dependentDeductionVnd;
+    const totalDeductionsVnd = personalDeductionVnd + dependentDeductionVnd;
+
+    const taxableIncomeVnd = Math.max(0, incomeBeforeTaxVnd - totalDeductionsVnd);
+    const pitResult = calculateVietnamPit(taxableIncomeVnd);
+    const pitVnd = pitResult.totalTaxVnd;
+    const netVnd = safeGross - totalInsuranceVnd - pitVnd;
+
+    return {
+      grossVnd: safeGross,
+      netVnd,
+      dependents,
+      region,
+      insuranceBaseVnd: rawInsBase,
+      bhxhVnd,
+      bhytVnd,
+      bhtnVnd,
+      totalInsuranceVnd,
+      incomeBeforeTaxVnd,
+      personalDeductionVnd,
+      dependentDeductionVnd,
+      totalDeductionsVnd,
+      taxableIncomeVnd,
+      pitVnd,
+      pitBreakdown: pitResult.breakdown
+    };
+  }
+
+  function calculateTaxThresholdGross2026(opts) {
+    const dependents = Math.max(0, Math.floor(Number(opts.dependents) || 0));
+    const totalDeductionsVnd = PIT_2026.personalDeductionVnd + dependents * PIT_2026.dependentDeductionVnd;
+
+    if (opts.insuranceBaseMode === 'custom' && Number(opts.customInsuranceBaseVnd) > 0) {
+      const sample = evaluateGrossSalary2026(totalDeductionsVnd, opts);
+      return totalDeductionsVnd + sample.totalInsuranceVnd;
+    }
+
+    // Binary search smallest Gross where taxableIncomeVnd > 0 (accounts for BHXH/BHTN caps)
+    let lo = totalDeductionsVnd;
+    let hi = totalDeductionsVnd * 2 + PIT_2026.bhxhCapVnd;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      const res = evaluateGrossSalary2026(mid, opts);
+      if (res.taxableIncomeVnd > 0) {
+        hi = mid;
+      } else {
+        lo = mid + 1;
+      }
+    }
+    return lo;
+  }
+
+  function calculateVietnamGrossNet(params) {
+    const opts = params || {};
+    const mode = opts.mode === 'net_to_gross' ? 'net_to_gross' : 'gross_to_net';
+    const amountVnd = Math.max(0, Math.round(Number(opts.amountVnd) || 0));
+
+    let result;
+    if (mode === 'gross_to_net') {
+      result = evaluateGrossSalary2026(amountVnd, opts);
+    } else {
+      let lo = amountVnd;
+      let hi = Math.max(amountVnd * 2 + 10000000, 100000000);
+      while (evaluateGrossSalary2026(hi, opts).netVnd < amountVnd && hi < 100000000000) {
+        hi *= 2;
+      }
+      while (lo < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        const evalRes = evaluateGrossSalary2026(mid, opts);
+        if (evalRes.netVnd >= amountVnd) {
+          hi = mid;
+        } else {
+          lo = mid + 1;
+        }
+      }
+      result = evaluateGrossSalary2026(lo, opts);
+    }
+
+    return Object.assign({}, result, {
+      mode,
+      taxThresholdGrossVnd: calculateTaxThresholdGross2026(opts),
+      taxThresholdNetVnd: PIT_2026.personalDeductionVnd +
+        Math.max(0, Math.floor(Number(opts.dependents) || 0)) * PIT_2026.dependentDeductionVnd
+    });
+  }
+
+  /**
+   * Compute full monthly summary and per-envelope metrics (in both USD cents and exact VND).
+   */
+  function calculateMonthSummary(monthData, options) {
+    const opts = options || {};
+    const rate = normalizeExchangeRate(opts.rate);
     const incomes = Array.isArray(monthData.incomes) ? monthData.incomes : [];
     const envelopes = Array.isArray(monthData.envelopes) ? monthData.envelopes : [];
     const expenses = Array.isArray(monthData.expenses) ? monthData.expenses : [];
 
     const totalIncomeCents = incomes.reduce((sum, item) => sum + (item.amountCents || 0), 0);
-    const totalAllocatedCents = envelopes.reduce((sum, env) => sum + (env.allocatedCents || 0), 0);
+    const totalIncomeVnd = incomes.reduce((sum, item) => sum + resolveEntryVnd(item, rate), 0);
 
-    const spentByEnvelope = {};
+    const totalAllocatedCents = envelopes.reduce((sum, env) => sum + (env.allocatedCents || 0), 0);
+    const totalAllocatedVnd = envelopes.reduce((sum, env) => sum + resolveEnvelopeAllocatedVnd(env, rate), 0);
+
+    const spentByEnvelopeCents = {};
+    const spentByEnvelopeVnd = {};
     let totalSpentCents = 0;
+    let totalSpentVnd = 0;
     let uncategorizedSpentCents = 0;
 
     const envelopeIds = new Set(envelopes.map((e) => e.id));
 
     for (const exp of expenses) {
-      const amt = exp.amountCents || 0;
-      totalSpentCents += amt;
+      const amtCents = exp.amountCents || 0;
+      const amtVnd = resolveEntryVnd(exp, rate);
+      totalSpentCents += amtCents;
+      totalSpentVnd += amtVnd;
       if (exp.envelopeId && envelopeIds.has(exp.envelopeId)) {
-        spentByEnvelope[exp.envelopeId] = (spentByEnvelope[exp.envelopeId] || 0) + amt;
+        spentByEnvelopeCents[exp.envelopeId] = (spentByEnvelopeCents[exp.envelopeId] || 0) + amtCents;
+        spentByEnvelopeVnd[exp.envelopeId] = (spentByEnvelopeVnd[exp.envelopeId] || 0) + amtVnd;
       } else {
-        uncategorizedSpentCents += amt;
+        uncategorizedSpentCents += amtCents;
       }
+    }
+
+    function computeStatus(allocated, spent, remaining) {
+      if (remaining < 0) return 'over';
+      if (allocated === 0 && spent === 0) return 'empty';
+      if (remaining === 0) return 'depleted';
+      const pct = allocated > 0 ? Math.round((spent / allocated) * 100) : 0;
+      return pct >= 85 ? 'warning' : 'healthy';
+    }
+
+    function computePercent(allocated, spent) {
+      if (allocated > 0) return Math.round((spent / allocated) * 100);
+      return spent > 0 ? 100 : 0;
     }
 
     const envelopeSummaries = envelopes.map((env) => {
       const allocatedCents = env.allocatedCents || 0;
-      const spentCents = spentByEnvelope[env.id] || 0;
+      const spentCents = spentByEnvelopeCents[env.id] || 0;
       const remainingCents = allocatedCents - spentCents;
       const isOverBudget = remainingCents < 0;
       const overBudgetCents = isOverBudget ? Math.abs(remainingCents) : 0;
+      const percentUsed = computePercent(allocatedCents, spentCents);
+      const status = computeStatus(allocatedCents, spentCents, remainingCents);
 
-      let percentUsed = 0;
-      if (allocatedCents > 0) {
-        percentUsed = Math.round((spentCents / allocatedCents) * 100);
-      } else if (spentCents > 0) {
-        percentUsed = 100;
-      }
-
-      let status = 'healthy';
-      if (isOverBudget) {
-        status = 'over';
-      } else if (allocatedCents === 0 && spentCents === 0) {
-        status = 'empty';
-      } else if (remainingCents === 0) {
-        status = 'depleted';
-      } else if (percentUsed >= 85) {
-        status = 'warning';
-      }
+      const allocatedVnd = resolveEnvelopeAllocatedVnd(env, rate);
+      const spentVnd = spentByEnvelopeVnd[env.id] || 0;
+      const remainingVnd = allocatedVnd - spentVnd;
+      const isOverBudgetVnd = remainingVnd < 0;
+      const overBudgetVnd = isOverBudgetVnd ? Math.abs(remainingVnd) : 0;
+      const percentUsedVnd = computePercent(allocatedVnd, spentVnd);
+      const statusVnd = computeStatus(allocatedVnd, spentVnd, remainingVnd);
 
       return {
         id: env.id,
@@ -440,18 +810,26 @@
         isOverBudget,
         overBudgetCents,
         percentUsed,
-        status
+        status,
+        allocatedVnd,
+        spentVnd,
+        remainingVnd,
+        isOverBudgetVnd,
+        overBudgetVnd,
+        percentUsedVnd,
+        statusVnd
       };
     });
 
-    // Income minus all envelope allocations
     const unallocatedIncomeCents = totalIncomeCents - totalAllocatedCents;
-    // Income minus all expenses (net cash left for the month)
     const incomeRemainingCents = totalIncomeCents - totalSpentCents;
-    // Total allocated across envelopes minus total spent
     const envelopeRemainingCents = totalAllocatedCents - totalSpentCents;
-
     const overBudgetEnvelopes = envelopeSummaries.filter((e) => e.isOverBudget);
+
+    const unallocatedIncomeVnd = totalIncomeVnd - totalAllocatedVnd;
+    const incomeRemainingVnd = totalIncomeVnd - totalSpentVnd;
+    const envelopeRemainingVnd = totalAllocatedVnd - totalSpentVnd;
+    const overBudgetEnvelopesVnd = envelopeSummaries.filter((e) => e.isOverBudgetVnd);
 
     return {
       totalIncomeCents,
@@ -472,6 +850,24 @@
       overTotalBudgetCents: envelopeRemainingCents < 0 ? Math.abs(envelopeRemainingCents) : 0,
 
       overBudgetCount: overBudgetEnvelopes.length,
+
+      totalIncomeVnd,
+      totalAllocatedVnd,
+      unallocatedIncomeVnd,
+      isOverAllocatedVnd: unallocatedIncomeVnd < 0,
+      overAllocatedVnd: unallocatedIncomeVnd < 0 ? Math.abs(unallocatedIncomeVnd) : 0,
+
+      totalSpentVnd,
+
+      incomeRemainingVnd,
+      isOverIncomeVnd: incomeRemainingVnd < 0,
+      overIncomeVnd: incomeRemainingVnd < 0 ? Math.abs(incomeRemainingVnd) : 0,
+
+      envelopeRemainingVnd,
+      isOverTotalBudgetVnd: envelopeRemainingVnd < 0,
+      overTotalBudgetVnd: envelopeRemainingVnd < 0 ? Math.abs(envelopeRemainingVnd) : 0,
+
+      overBudgetCountVnd: overBudgetEnvelopesVnd.length,
       envelopes: envelopeSummaries
     };
   }
@@ -501,6 +897,9 @@
       date: payload.date || `${monthKey}-01`,
       note: (payload.note || '').trim()
     };
+    if (Number.isInteger(payload.vndAmount) && payload.vndAmount > 0) {
+      entry.vndAmount = payload.vndAmount;
+    }
     return updateMonth(state, monthKey, (month) =>
       Object.assign({}, month, {
         incomes: [entry].concat(month.incomes)
@@ -532,6 +931,9 @@
         color,
         icon
       };
+      if (Number.isInteger(payload.allocatedVnd) && payload.allocatedVnd >= 0) {
+        newEnv.allocatedVnd = payload.allocatedVnd;
+      }
       return Object.assign({}, month, {
         envelopes: month.envelopes.concat([newEnv])
       });
@@ -550,12 +952,18 @@
               : env.allocatedCents;
           const nextColor = patch.color || env.color;
           const nextIcon = patch.icon !== undefined ? String(patch.icon).trim() || env.icon : env.icon;
-          return Object.assign({}, env, {
+          const updated = Object.assign({}, env, {
             name: nextName,
             allocatedCents: nextAlloc,
             color: nextColor,
             icon: nextIcon
           });
+          if (patch.allocatedVnd === null) {
+            delete updated.allocatedVnd;
+          } else if (Number.isInteger(patch.allocatedVnd) && patch.allocatedVnd >= 0) {
+            updated.allocatedVnd = patch.allocatedVnd;
+          }
+          return updated;
         })
       })
     );
@@ -585,6 +993,9 @@
       date: payload.date || getTodayDateString(),
       note: (payload.note || '').trim()
     };
+    if (Number.isInteger(payload.vndAmount) && payload.vndAmount > 0) {
+      entry.vndAmount = payload.vndAmount;
+    }
     return updateMonth(state, monthKey, (month) =>
       Object.assign({}, month, {
         expenses: [entry].concat(month.expenses)
@@ -603,13 +1014,19 @@
             patch.amountCents !== undefined && Number.isInteger(patch.amountCents) && patch.amountCents > 0
               ? patch.amountCents
               : exp.amountCents;
-          return Object.assign({}, exp, {
+          const updated = Object.assign({}, exp, {
             description: nextDesc,
             amountCents: nextAmount,
             envelopeId: patch.envelopeId || exp.envelopeId,
             date: patch.date || exp.date,
             note: patch.note !== undefined ? String(patch.note).trim() : exp.note
           });
+          if (patch.vndAmount === null) {
+            delete updated.vndAmount;
+          } else if (Number.isInteger(patch.vndAmount) && patch.vndAmount > 0) {
+            updated.vndAmount = patch.vndAmount;
+          }
+          return updated;
         })
       })
     );
@@ -646,21 +1063,29 @@
         const key = srcEnv.name.toLowerCase();
         seenNames.add(key);
         if (existingByName[key]) {
-          merged.push(
-            Object.assign({}, existingByName[key], {
-              allocatedCents: srcEnv.allocatedCents,
-              color: srcEnv.color,
-              icon: srcEnv.icon
-            })
-          );
+          const updated = Object.assign({}, existingByName[key], {
+            allocatedCents: srcEnv.allocatedCents,
+            color: srcEnv.color,
+            icon: srcEnv.icon
+          });
+          if (Number.isInteger(srcEnv.allocatedVnd) && srcEnv.allocatedVnd >= 0) {
+            updated.allocatedVnd = srcEnv.allocatedVnd;
+          } else {
+            delete updated.allocatedVnd;
+          }
+          merged.push(updated);
         } else {
-          merged.push({
+          const cloned = {
             id: createId('env'),
             name: srcEnv.name,
             allocatedCents: srcEnv.allocatedCents,
             color: srcEnv.color,
             icon: srcEnv.icon
-          });
+          };
+          if (Number.isInteger(srcEnv.allocatedVnd) && srcEnv.allocatedVnd >= 0) {
+            cloned.allocatedVnd = srcEnv.allocatedVnd;
+          }
+          merged.push(cloned);
         }
       }
 
@@ -687,13 +1112,19 @@
       const envelopes = Array.isArray(m.envelopes)
         ? m.envelopes
             .filter((e) => e && typeof e.name === 'string' && e.name.trim())
-            .map((e) => ({
-              id: String(e.id || createId('env')),
-              name: e.name.trim(),
-              allocatedCents: Math.max(0, Math.round(Number(e.allocatedCents) || 0)),
-              color: typeof e.color === 'string' ? e.color : ENVELOPE_COLORS[0],
-              icon: typeof e.icon === 'string' && e.icon.trim() ? e.icon.trim() : '📁'
-            }))
+            .map((e) => {
+              const out = {
+                id: String(e.id || createId('env')),
+                name: e.name.trim(),
+                allocatedCents: Math.max(0, Math.round(Number(e.allocatedCents) || 0)),
+                color: typeof e.color === 'string' ? e.color : ENVELOPE_COLORS[0],
+                icon: typeof e.icon === 'string' && e.icon.trim() ? e.icon.trim() : '📁'
+              };
+              if (Number.isInteger(e.allocatedVnd) && e.allocatedVnd >= 0) {
+                out.allocatedVnd = e.allocatedVnd;
+              }
+              return out;
+            })
         : [];
 
       const validEnvIds = new Set(envelopes.map((e) => e.id));
@@ -701,13 +1132,19 @@
       const incomes = Array.isArray(m.incomes)
         ? m.incomes
             .filter((i) => i && typeof i.source === 'string' && i.source.trim() && Number(i.amountCents) > 0)
-            .map((i) => ({
-              id: String(i.id || createId('inc')),
-              source: i.source.trim(),
-              amountCents: Math.round(Number(i.amountCents)),
-              date: typeof i.date === 'string' ? i.date : `${key}-01`,
-              note: typeof i.note === 'string' ? i.note.trim() : ''
-            }))
+            .map((i) => {
+              const out = {
+                id: String(i.id || createId('inc')),
+                source: i.source.trim(),
+                amountCents: Math.round(Number(i.amountCents)),
+                date: typeof i.date === 'string' ? i.date : `${key}-01`,
+                note: typeof i.note === 'string' ? i.note.trim() : ''
+              };
+              if (Number.isInteger(i.vndAmount) && i.vndAmount > 0) {
+                out.vndAmount = i.vndAmount;
+              }
+              return out;
+            })
         : [];
 
       const expenses = Array.isArray(m.expenses)
@@ -720,14 +1157,20 @@
                 Number(x.amountCents) > 0 &&
                 validEnvIds.has(String(x.envelopeId))
             )
-            .map((x) => ({
-              id: String(x.id || createId('exp')),
-              description: x.description.trim(),
-              amountCents: Math.round(Number(x.amountCents)),
-              envelopeId: String(x.envelopeId),
-              date: typeof x.date === 'string' ? x.date : `${key}-01`,
-              note: typeof x.note === 'string' ? x.note.trim() : ''
-            }))
+            .map((x) => {
+              const out = {
+                id: String(x.id || createId('exp')),
+                description: x.description.trim(),
+                amountCents: Math.round(Number(x.amountCents)),
+                envelopeId: String(x.envelopeId),
+                date: typeof x.date === 'string' ? x.date : `${key}-01`,
+                note: typeof x.note === 'string' ? x.note.trim() : ''
+              };
+              if (Number.isInteger(x.vndAmount) && x.vndAmount > 0) {
+                out.vndAmount = x.vndAmount;
+              }
+              return out;
+            })
         : [];
 
       cleanMonths[key] = { monthKey: key, incomes, envelopes, expenses };
@@ -750,13 +1193,23 @@
   return {
     SCHEMA_VERSION,
     DEFAULT_USD_TO_VND_RATE,
+    SUPPORTED_CURRENCIES,
+    DEFAULT_USD_RATES,
+    PIT_2026,
     DEFAULT_ENVELOPE_TEMPLATES,
     ENVELOPE_COLORS,
+    ENVELOPE_ICONS,
     createId,
     parseCurrencyToCents,
     formatCents,
     formatCentsForInput,
     normalizeExchangeRate,
+    getCurrencyMeta,
+    normalizeUsdRates,
+    convertCurrency,
+    parseConverterAmount,
+    formatLiveNumberInput,
+    formatConverterValue,
     usdCentsToVnd,
     vndToUsdCents,
     formatVnd,
@@ -764,6 +1217,10 @@
     formatCurrencyForInput,
     parseVndInput,
     parseCurrencyInputToUsdCents,
+    resolveEntryVnd,
+    resolveEnvelopeAllocatedVnd,
+    calculateVietnamPit,
+    calculateVietnamGrossNet,
     getMonthKey,
     getTodayDateString,
     isValidMonthKey,

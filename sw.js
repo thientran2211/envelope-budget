@@ -1,4 +1,4 @@
-const CACHE_NAME = 'envelope-budget-v3';
+const CACHE_NAME = 'envelope-budget-v9';
 const APP_SHELL = [
   './',
   './index.html',
