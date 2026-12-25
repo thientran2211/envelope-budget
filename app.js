@@ -123,6 +123,10 @@
     return I18n.getCategoryDisplayName(rawName, currentLang);
   }
 
+  function sampleText(rawText) {
+    return I18n.getSampleDisplayText(rawText, currentLang);
+  }
+
   function fmt(usdCents, opts) {
     return C.formatCurrency(usdCents, currentLang, fxState.rate, opts);
   }
@@ -689,7 +693,7 @@
           <div class="legend-item">
             <div class="legend-left">
               <span class="legend-dot" style="background: ${escapeHtml(slice.color)}"></span>
-              <span>${escapeHtml(slice.label)}</span>
+              <span class="legend-label">${escapeHtml(slice.label)}</span>
             </div>
             <span class="legend-vals">${fmt(slice.cents)} (${pct}%)</span>
           </div>
@@ -725,23 +729,26 @@
 
     const sorted = monthData.incomes.slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
     els.incomeList.innerHTML = sorted
-      .map(
-        (inc) => `
+      .map((inc) => {
+        const srcText = sampleText(inc.source);
+        const noteText = sampleText(inc.note);
+        const deleteAria = tr('deleteEnvelopeAria', { name: srcText });
+        return `
           <div class="entry-item">
             <div class="entry-main">
-              <div class="entry-title">${escapeHtml(inc.source)}</div>
+              <div class="entry-title">${escapeHtml(srcText)}</div>
               <div class="entry-meta">
                 <span>${escapeHtml(inc.date || '')}</span>
-                ${inc.note ? `<span>· ${escapeHtml(inc.note)}</span>` : ''}
+                ${noteText ? `<span>· ${escapeHtml(noteText)}</span>` : ''}
               </div>
             </div>
             <div class="entry-right">
               <span class="entry-amount income">+${fmt(inc.amountCents)}</span>
-              <button type="button" class="icon-btn" data-action="delete-income" data-id="${escapeHtml(inc.id)}" title="Delete" aria-label="Delete ${escapeHtml(inc.source)}">✕</button>
+              <button type="button" class="icon-btn" data-action="delete-income" data-id="${escapeHtml(inc.id)}" title="${escapeHtml(tr('deleteLabel'))}" aria-label="${escapeHtml(deleteAria)}">✕</button>
             </div>
           </div>
-        `
-      )
+        `;
+      })
       .join('');
   }
 
@@ -759,9 +766,13 @@
         const envObj = envMap[exp.envelopeId];
         const envRaw = envObj ? envObj.name.toLowerCase() : '';
         const envLocalized = envObj ? catName(envObj.name).toLowerCase() : '';
+        const descLocalized = sampleText(exp.description).toLowerCase();
+        const noteLocalized = exp.note ? sampleText(exp.note).toLowerCase() : '';
         return (
           exp.description.toLowerCase().includes(q) ||
+          descLocalized.includes(q) ||
           (exp.note && exp.note.toLowerCase().includes(q)) ||
+          noteLocalized.includes(q) ||
           envRaw.includes(q) ||
           envLocalized.includes(q)
         );
@@ -783,20 +794,24 @@
       .map((exp) => {
         const env = envMap[exp.envelopeId];
         const envLabel = env ? `${env.icon} ${catName(env.name)}` : tr('uncategorized');
+        const descText = sampleText(exp.description);
+        const noteText = sampleText(exp.note);
+        const editAria = tr('editEnvelopeAria', { name: descText });
+        const deleteAria = tr('deleteEnvelopeAria', { name: descText });
         return `
           <div class="entry-item">
             <div class="entry-main">
-              <div class="entry-title">${escapeHtml(exp.description)}</div>
+              <div class="entry-title">${escapeHtml(descText)}</div>
               <div class="entry-meta">
                 <span class="entry-cat-tag">${escapeHtml(envLabel)}</span>
                 <span>${escapeHtml(exp.date || '')}</span>
-                ${exp.note ? `<span>· ${escapeHtml(exp.note)}</span>` : ''}
+                ${noteText ? `<span>· ${escapeHtml(noteText)}</span>` : ''}
               </div>
             </div>
             <div class="entry-right">
               <span class="entry-amount">-${fmt(exp.amountCents)}</span>
-              <button type="button" class="icon-btn" data-action="edit-expense" data-id="${escapeHtml(exp.id)}" title="Edit" aria-label="Edit ${escapeHtml(exp.description)}">✎</button>
-              <button type="button" class="icon-btn" data-action="delete-expense" data-id="${escapeHtml(exp.id)}" title="Delete" aria-label="Delete ${escapeHtml(exp.description)}">✕</button>
+              <button type="button" class="icon-btn" data-action="edit-expense" data-id="${escapeHtml(exp.id)}" title="${escapeHtml(tr('editLabel'))}" aria-label="${escapeHtml(editAria)}">✎</button>
+              <button type="button" class="icon-btn" data-action="delete-expense" data-id="${escapeHtml(exp.id)}" title="${escapeHtml(tr('deleteLabel'))}" aria-label="${escapeHtml(deleteAria)}">✕</button>
             </div>
           </div>
         `;
@@ -812,7 +827,7 @@
           class="color-swatch ${color === selectedDialogColor ? 'selected' : ''}"
           style="background: ${color}"
           data-color="${color}"
-          aria-label="Select color ${color}"
+          aria-label="${escapeHtml(tr('selectColorAria', { color }))}"
           aria-pressed="${color === selectedDialogColor}"
         ></button>
       `
@@ -845,11 +860,11 @@
   function openEditExpenseDialog(expense) {
     els.editExpenseError.textContent = '';
     els.editExpenseId.value = expense.id;
-    els.editExpenseDesc.value = expense.description;
+    els.editExpenseDesc.value = sampleText(expense.description);
     els.editExpenseAmount.value = fmtInput(expense.amountCents);
     els.editExpenseEnvelope.value = expense.envelopeId;
     els.editExpenseDate.value = expense.date || defaultDateForActiveMonth();
-    els.editExpenseNote.value = expense.note || '';
+    els.editExpenseNote.value = sampleText(expense.note || '');
     els.editExpenseDialog.showModal();
   }
 

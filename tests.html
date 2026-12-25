@@ -217,6 +217,9 @@
         assertEqual(I18n.getCategoryDisplayName('Rent', 'vi'), 'Tiền nhà');
         assertEqual(I18n.getCategoryDisplayName('Food', 'vi'), 'Ăn uống');
         assertEqual(I18n.getCategoryDisplayName('Custom Hobby', 'vi'), 'Custom Hobby');
+        assertEqual(I18n.getSampleDisplayText('Primary Salary', 'vi'), 'Lương chính');
+        assertEqual(I18n.getSampleDisplayText('Electric & Gas Bill', 'vi'), 'Hóa đơn điện & gas');
+        assertEqual(I18n.getSampleDisplayText('My Custom Item', 'vi'), 'My Custom Item');
         assertEqual(I18n.formatMonthLabel('2026-12', 'en'), 'December 2026');
         assertEqual(I18n.formatMonthLabel('2026-12', 'vi'), 'Tháng 12, 2026');
       });

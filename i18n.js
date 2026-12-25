@@ -19,11 +19,33 @@
     Transportation: { en: 'Transportation', vi: 'Đi lại' }
   };
 
+  const SAMPLE_TEXT_MAP = {
+    'Primary Salary': { en: 'Primary Salary', vi: 'Lương chính' },
+    'Monthly net paycheck': { en: 'Monthly net paycheck', vi: 'Lương thực nhận hàng tháng' },
+    'Freelance Design': { en: 'Freelance Design', vi: 'Thiết kế tự do' },
+    'Side project invoice': { en: 'Side project invoice', vi: 'Hóa đơn dự án ngoài' },
+    'Monthly Apartment Rent': { en: 'Monthly Apartment Rent', vi: 'Tiền thuê căn hộ tháng' },
+    'Auto-transfer': { en: 'Auto-transfer', vi: 'Chuyển khoản tự động' },
+    'Neighborhood Grocery Run': { en: 'Neighborhood Grocery Run', vi: 'Đi chợ siêu thị gần nhà' },
+    'Weekly staples & produce': { en: 'Weekly staples & produce', vi: 'Thực phẩm thiết yếu hàng tuần' },
+    'Electric & Gas Bill': { en: 'Electric & Gas Bill', vi: 'Hóa đơn điện & gas' },
+    'Fiber Internet': { en: 'Fiber Internet', vi: 'Internet cáp quang' },
+    'Cinema Tickets & Snacks': { en: 'Cinema Tickets & Snacks', vi: 'Vé xem phim & đồ ăn nhẹ' },
+    'Weekend movie night': { en: 'Weekend movie night', vi: 'Xem phim cuối tuần' },
+    'Farmers Market & Bakery': { en: 'Farmers Market & Bakery', vi: 'Chợ nông sản & tiệm bánh' },
+    'Concert Tickets': { en: 'Concert Tickets', vi: 'Vé xem ca nhạc' },
+    'Over-budget example in Entertainment': {
+      en: 'Over-budget example in Entertainment',
+      vi: 'Ví dụ chi vượt mức ở Giải trí'
+    },
+    'Transit Pass': { en: 'Transit Pass', vi: 'Vé tháng phương tiện công cộng' }
+  };
+
   const TRANSLATIONS = {
     en: {
       pageTitle: 'Envelope Budget — Monthly Income & Expense Planner',
       appTitle: 'Envelope Budget',
-      appSubtitle: 'Assign every dollar of monthly income & track spending by category',
+      appSubtitle: 'Assign monthly income to categories & track every expense',
       prevMonth: 'Previous month',
       nextMonth: 'Next month',
       loadSample: 'Load Sample',
@@ -76,7 +98,7 @@
       envelopesDesc: 'Set a monthly target per category. Remaining & over-budget amounts update live.',
       newEnvelopeBtn: '+ New Envelope',
       emptyEnvelopesHtml:
-        'No envelopes yet for this month. Click <strong>+ New Envelope</strong> or <strong>Copy Prev Month</strong> to get started.',
+        'No envelopes yet for this month. Click <strong>+ New Envelope</strong> or open <strong>⋮ → Copy Prev Month</strong> to get started.',
 
       monthlyTarget: 'Monthly Target',
       spentLabel: 'Spent:',
@@ -87,6 +109,9 @@
       quickExpenseBtn: '+ Expense',
       editEnvelopeAria: 'Edit {name}',
       deleteEnvelopeAria: 'Delete {name}',
+      editLabel: 'Edit',
+      deleteLabel: 'Delete',
+      selectColorAria: 'Select color {color}',
       monthlyBudgetAria: 'Monthly budget for {name}',
 
       breakdownHeading: 'Income Allocation Breakdown',
@@ -224,7 +249,7 @@
       envelopesDesc: 'Đặt hạn mức tháng cho từng danh mục. Số dư và mức vượt ngân sách cập nhật tức thì.',
       newEnvelopeBtn: '+ Thêm phong bì',
       emptyEnvelopesHtml:
-        'Chưa có phong bì nào cho tháng này. Nhấn <strong>+ Thêm phong bì</strong> hoặc <strong>Sao chép tháng trước</strong> để bắt đầu.',
+        'Chưa có phong bì nào cho tháng này. Nhấn <strong>+ Thêm phong bì</strong> hoặc mở <strong>⋮ → Sao chép tháng trước</strong> để bắt đầu.',
 
       monthlyTarget: 'Hạn mức tháng',
       spentLabel: 'Đã chi:',
@@ -235,6 +260,9 @@
       quickExpenseBtn: '+ Chi tiêu',
       editEnvelopeAria: 'Sửa {name}',
       deleteEnvelopeAria: 'Xóa {name}',
+      editLabel: 'Sửa',
+      deleteLabel: 'Xóa',
+      selectColorAria: 'Chọn màu {color}',
       monthlyBudgetAria: 'Ngân sách tháng cho {name}',
 
       breakdownHeading: 'Phân bổ thu nhập theo danh mục',
@@ -342,6 +370,14 @@
     return name;
   }
 
+  function getSampleDisplayText(text, lang) {
+    if (!text) return text;
+    const safeLang = normalizeLang(lang);
+    const entry = SAMPLE_TEXT_MAP[text];
+    if (entry) return entry[safeLang];
+    return text;
+  }
+
   const EN_MONTH_FORMATTER = new Intl.DateTimeFormat('en-US', {
     month: 'long',
     year: 'numeric'
@@ -362,10 +398,12 @@
 
   return {
     DEFAULT_CATEGORY_MAP,
+    SAMPLE_TEXT_MAP,
     TRANSLATIONS,
     normalizeLang,
     t,
     getCategoryDisplayName,
+    getSampleDisplayText,
     formatMonthLabel
   };
 });

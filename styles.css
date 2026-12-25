@@ -837,7 +837,14 @@ html[lang="vi"] .donut-center-val {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  flex: 1;
   min-width: 0;
+}
+
+.legend-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .legend-dot {
@@ -851,6 +858,7 @@ html[lang="vi"] .donut-center-val {
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 /* Tabs & Forms */
@@ -1127,7 +1135,7 @@ dialog.modal::backdrop {
   input[type="text"].alloc-inline-input {
     font-size: 16px;
     min-height: 36px;
-    width: 118px;
+    width: 132px;
   }
   .tab-btn {
     min-height: 42px;
@@ -1170,13 +1178,17 @@ dialog.modal::backdrop {
   .kpi-card {
     padding: 0.78rem 0.82rem;
   }
+  .kpi-label {
+    font-size: 0.74rem;
+    line-height: 1.25;
+  }
   .kpi-header {
     flex-direction: column;
     align-items: flex-start;
     gap: 0.3rem;
   }
   .kpi-value {
-    font-size: 1.22rem;
+    font-size: 1.15rem;
     word-break: break-word;
   }
   .panel {
@@ -1207,9 +1219,12 @@ dialog.modal::backdrop {
     min-width: 0;
   }
   .chart-wrap {
-    justify-content: center;
+    flex-direction: column;
+    align-items: center;
+    gap: 1.15rem;
   }
   .chart-legend {
+    flex: none;
     min-width: 0;
     width: 100%;
   }
